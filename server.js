@@ -585,7 +585,7 @@ async function route(req, res, method, p, url, body) {
     const conv = String(body.conv || '');
     if (!canAccess(me.id, conv)) return fail(res, 403, '你没有这个会话的权限');
     const type = String(body.type || 'text');
-    if (!['text', 'course', 'schedule', 'file', 'image', 'system'].includes(type)) {
+    if (!['text', 'course', 'schedule', 'file', 'image', 'system', 'dorm', 'life'].includes(type)) {
       return fail(res, 400, '不支持的分享类型');
     }
     const text = String(body.text || '').slice(0, 4000);
@@ -679,7 +679,7 @@ function lastMsg(conv) {
 }
 
 function brief(m) {
-  const map = { text: m.text, course: '[课表]', schedule: '[日程]', file: '[文件] ' + (m.payload && m.payload.name || ''), image: '[图片]', system: m.text };
+  const map = { text: m.text, course: '[课表]', schedule: '[日程]', file: '[文件] ' + (m.payload && m.payload.name || ''), image: '[图片]', system: m.text, dorm: '[宿舍区信息]', life: '[生活区信息]' };
   return { at: m.at, from: m.from, name: nameOf(m.from), type: m.type, text: (map[m.type] || '').slice(0, 40) };
 }
 

@@ -301,6 +301,8 @@
       <div class="soc-tools">
         <button data-act="share-schedule">📅 分享我的日程</button>
         <button data-act="share-course">📚 分享我的课表</button>
+        <button data-act="share-dorm">🏠 分享宿舍区</button>
+        <button data-act="share-life">🍔 分享生活区</button>
         <button data-act="share-image">🖼️ 发图片</button>
         <button data-act="share-file">📎 发文件</button>
         ${isGroup ? '<button data-act="invite">➕ 拉人进群</button>' : ''}
@@ -345,6 +347,34 @@
           <div class="hd">📅 分享了日程表（${ts.length} 条）</div>
           ${rows}${ts.length > 5 ? `<div class="ln">…还有 ${ts.length - 5} 条</div>` : ''}
           ${canUse ? `<div class="act"><button data-act="import-schedule" data-id="${m.id}">把这些日程加到我的日程表</button></div>` : ''}
+        </div>`;
+    }
+
+    if (m.type === 'dorm') {
+      const notices = p.notices || [];
+      const duty = p.duty || {};
+      const tasks = p.tasks || [];
+      const rows = notices.slice(0, 3).map(n => `<div class="ln">📌 ${esc(n.text)}</div>`).join('');
+      const hasDuty = duty.ground || duty.toilet || duty.logistics || duty.trash;
+      return `<div class="soc-share">
+          <div class="hd">🏠 分享了宿舍区信息</div>
+          <div class="ln">公告 ${notices.length} 条 · 任务 ${tasks.length} 条</div>
+          ${hasDuty ? `<div class="ln">值日：${esc(duty.ground || '-')} / ${esc(duty.toilet || '-')} / ${esc(duty.logistics || '-')} / ${esc(duty.trash || '-')}</div>` : ''}
+          ${(duty.silentNoon || duty.silentNight) ? `<div class="ln">静音：中午 ${esc(duty.silentNoon || '-')}，晚上 ${esc(duty.silentNight || '-')}</div>` : ''}
+          ${rows}${notices.length > 3 ? `<div class="ln">…还有 ${notices.length - 3} 条公告</div>` : ''}
+          ${canUse ? `<div class="act"><button data-act="import-dorm" data-id="${m.id}">覆盖导入我的宿舍区</button></div>` : ''}
+        </div>`;
+    }
+
+    if (m.type === 'life') {
+      const food = p.food || [];
+      const job = p.job || [];
+      const rows = [...food, ...job].slice(0, 5).map(i => `<div class="ln">${esc(i.text)}</div>`).join('');
+      return `<div class="soc-share">
+          <div class="hd">🍔 分享了生活区信息</div>
+          <div class="ln">🍜 美食 ${food.length} 条 · 💼 兼职 ${job.length} 条</div>
+          ${rows}
+          ${canUse ? `<div class="act"><button data-act="import-life" data-id="${m.id}">一键导入我的生活区（重复的自动跳过）</button></div>` : ''}
         </div>`;
     }
 
@@ -524,6 +554,8 @@
     if (m.type === 'text') return (m.text || '').slice(0, 20);
     if (m.type === 'course') return '[课表]';
     if (m.type === 'schedule') return '[日程]';
+    if (m.type === 'dorm') return '[宿舍区信息]';
+    if (m.type === 'life') return '[生活区信息]';
     if (m.type === 'file') return '[文件] ' + ((m.payload && m.payload.name) || '');
     if (m.type === 'image') return '[图片]';
     return '[消息]';
@@ -627,6 +659,46 @@
     } catch (e) { toast(e.message, true); }
   }
 
+  async function shareDorm() {
+    const notices = lsJSON('myDormNotices', []);
+    const duty = lsJSON('myDuty', {});
+    const tasks = lsJSON('mySchedules', []).filter(t => t.zone === '宿舍区');
+    const hasDuty = ['ground', 'toilet', 'logistics', 'trash', 'silentNoon', 'silentNight'].some(k => duty[k]);
+    if (!notices.length && !tasks.length && !hasDuty) return toast('你的宿舍区还是空的，先去「宿舍区」填点内容', true);
+    if (!confirm('把宿舍区信息（公告 ' + notices.length + ' 条、值日/静音安排、任务 ' + tasks.length + ' 条）分享给这个会话？\n对方导入后会【完全覆盖】他的宿舍区。')) return;
+    try {
+      await send({
+        type: 'dorm', text: '分享了我的宿舍区信息',
+        payload: {
+          notices: notices.map(n => ({ text: n.text })),
+          duty: {
+            ground: duty.ground || '', toilet: duty.toilet || '', logistics: duty.logistics || '', trash: duty.trash || '',
+            silentNoon: duty.silentNoon || '', silentNight: duty.silentNight || ''
+          },
+          tasks: tasks.map(t => ({
+            title: t.title, deadline: t.deadline, location: t.location, priority: t.priority, todos: t.todos || []
+          }))
+        }
+      });
+      toast('宿舍区信息已分享');
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function shareLife() {
+    const items = lsJSON('myLifeItems', { food: [], job: [] });
+    const food = items.food || [];
+    const job = items.job || [];
+    if (!food.length && !job.length) return toast('你的生活区还是空的，先去「生活区」发点信息', true);
+    if (!confirm('把生活区信息（美食 ' + food.length + ' 条、兼职 ' + job.length + ' 条）分享给这个会话？')) return;
+    try {
+      await send({
+        type: 'life', text: '分享了我的生活区信息',
+        payload: { food: food.map(i => ({ text: i.text })), job: job.map(i => ({ text: i.text })) }
+      });
+      toast('生活区信息已分享');
+    } catch (e) { toast(e.message, true); }
+  }
+
   function pickFile(kind) {
     const input = document.createElement('input');
     input.type = 'file';
@@ -671,6 +743,68 @@
     if (window.renderClassTable) window.renderClassTable();
     toast(`已导入 ${added} 门课${dup ? '，跳过 ' + dup + ' 门重复的' : ''}，去「教学区」看看吧`);
     gotoTab('教学区');
+  }
+
+  // 导入宿舍区信息：完全覆盖（公告 / 值日与静音安排 / 宿舍区任务）
+  function importDorm(m) {
+    const p = m.payload || {};
+    if (!confirm('导入后会【完全覆盖】你的宿舍区：公告、值日与静音安排、宿舍区任务都会被对方的替换。确定继续吗？')) return;
+    const notices = (p.notices || [])
+      .map((n, i) => ({ id: Date.now() + i, text: String((n && n.text) || '') }))
+      .filter(n => n.text);
+    const d = p.duty || {};
+    const duty = {
+      ground: String(d.ground || ''), toilet: String(d.toilet || ''),
+      logistics: String(d.logistics || ''), trash: String(d.trash || ''),
+      silentNoon: String(d.silentNoon || ''), silentNight: String(d.silentNight || '')
+    };
+    // 保留其他分区的任务，只替换宿舍区任务
+    const others = lsJSON('mySchedules', []).filter(t => t.zone !== '宿舍区');
+    (p.tasks || []).forEach((t, i) => {
+      others.push({
+        id: Date.now() + i + Math.floor(Math.random() * 1000),
+        title: t.title || '未命名任务',
+        deadline: t.deadline || '无',
+        location: t.location || '',
+        zone: '宿舍区',
+        priority: t.priority || '中',
+        todos: t.todos || [],
+        originalText: '来自好友分享的宿舍区信息',
+        isCompleted: false
+      });
+    });
+    localStorage.setItem('myDormNotices', JSON.stringify(notices));
+    localStorage.setItem('myDuty', JSON.stringify(duty));
+    localStorage.setItem('mySchedules', JSON.stringify(others));
+    if (window.renderDormNotices) window.renderDormNotices();
+    if (window.initDormPanel) window.initDormPanel();
+    if (window.renderAllZoneTasks) window.renderAllZoneTasks();
+    if (window.renderSchedule) window.renderSchedule();
+    if (window.renderDDays) window.renderDDays();
+    toast('已覆盖导入宿舍区信息');
+    gotoTab('宿舍区');
+  }
+
+  // 导入生活区信息：只添加，重复的不添加
+  function importLife(m) {
+    const p = m.payload || {};
+    const cur = lsJSON('myLifeItems', { food: [], job: [] });
+    if (!Array.isArray(cur.food)) cur.food = [];
+    if (!Array.isArray(cur.job)) cur.job = [];
+    let added = 0, dup = 0;
+    ['food', 'job'].forEach(k => {
+      (p[k] || []).forEach(it => {
+        const text = String((it && it.text) || '').trim();
+        if (!text) return;
+        if (cur[k].some(x => String(x.text || '').trim() === text)) { dup++; return; }
+        cur[k].push({ id: Date.now() + Math.floor(Math.random() * 1000), text: text });
+        added++;
+      });
+    });
+    localStorage.setItem('myLifeItems', JSON.stringify(cur));
+    if (window.renderLife) window.renderLife();
+    toast('已添加 ' + added + ' 条' + (dup ? '，跳过 ' + dup + ' 条重复的' : ''));
+    gotoTab('生活区');
   }
 
   function importSchedule(m) {
@@ -847,8 +981,21 @@
 
           case 'share-schedule': return shareSchedule();
           case 'share-course': return shareCourses();
+          case 'share-dorm': return shareDorm();
+          case 'share-life': return shareLife();
           case 'share-image': return pickFile('image');
           case 'share-file': return pickFile('file');
+
+          case 'import-dorm': {
+            const m = S.msgs.find(x => x.id === el.dataset.id);
+            if (m) importDorm(m);
+            return;
+          }
+          case 'import-life': {
+            const m = S.msgs.find(x => x.id === el.dataset.id);
+            if (m) importLife(m);
+            return;
+          }
 
           case 'import-course': {
             const m = S.msgs.find(x => x.id === el.dataset.id);
