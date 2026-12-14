@@ -134,9 +134,15 @@
   <div id="class-panel">
     <h3 class="panel-title" style="color:#3B82F6;">📚 我的每周课表看板</h3>
     <div style="background:#EFF6FF; padding:16px; border-radius:12px; margin-bottom:16px; border:1px solid #BFDBFE;">
-      <p style="margin:0 0 10px 0; font-size:14px; font-weight:600; color:#1D4ED8;">✨ AI一键导入课表</p>
+      <p style="margin:0 0 10px 0; font-size:14px; font-weight:600; color:#1D4ED8; display:flex; align-items:center; justify-content:space-between; gap:10px;">
+        <span>✨ AI一键导入课表</span>
+        <button onclick="clearAllCourses()" style="background:#EF4444; padding:5px 10px; font-size:12px;">🗑 清空课表</button>
+      </p>
       <textarea id="course-input" placeholder="把课表文字复制到这里..."></textarea>
       <button id="btn-ai-course" onclick="parseCourse()" style="background:#2563EB;">让AI识别并填入</button>
+      <label style="font-size:13px; color:#1D4ED8; margin-left:12px; cursor:pointer; user-select:none; white-space:nowrap;">
+        <input type="checkbox" id="course-replace" checked style="vertical-align:middle;"> 导入前清空原课表
+      </label>
     </div>
     <div class="week-control">
       <button onclick="changeWeek(-1)" style="background:#BFDBFE; color:#1D4ED8; padding:4px 12px;"> &lt; </button>
@@ -144,6 +150,10 @@
       <button onclick="changeWeek(1)" style="background:#BFDBFE; color:#1D4ED8; padding:4px 12px;"> &gt; </button>
     </div>
     <table class="course-table"><thead><tr><th style="width:80px;">星期</th><th>课程安排</th></tr></thead><tbody id="course-tbody"></tbody></table>
+    <details style="margin-top:12px;">
+      <summary style="cursor:pointer; font-size:13px; color:var(--primary); font-weight:600;">📋 管理全部课程（含本周没课的）</summary>
+      <div id="course-manage-list" style="margin-top:10px;"></div>
+    </details>
     <div class="zone-task-box"><h4>📋 教学区专属任务通知</h4><div id="task-list-教学区"></div></div>
     <div class="zone-file-box"><h4>📁 教学区文件柜 <button onclick="uploadZoneFile('教学区')" style="padding:4px 8px; font-size:12px;">+ 上传</button></h4><div class="zone-file-list" id="file-list-教学区"></div></div>
   </div>
@@ -324,14 +334,51 @@
       let activeCourses = courses.filter(c => c.day === day && isCourseInWeek(c.week, currentWeek));
       activeCourses.sort((a,b) => a.start.localeCompare(b.start));
       let html = activeCourses.map(c => `
-        <div class="course-item">
-          <b>${c.name}</b>
-          <div style="font-size:12px; color:#666; margin-top:4px;">🕒 ${c.start}-${c.end} | 📍 ${c.room || '未知'}</div>
+        <div class="course-item" style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+          <div>
+            <b>${c.name}</b>
+            <div style="font-size:12px; color:#666; margin-top:4px;">🕒 ${c.start}-${c.end} | 📍 ${c.room || '未知'}</div>
+          </div>
+          <span title="删除这门课" style="color:#EF4444; cursor:pointer; font-size:18px; line-height:1; padding:0 2px;" onclick="deleteCourse('${c.id}')">×</span>
         </div>
       `).join('');
       if(activeCourses.length === 0) html = '<span style="color:#ccc; font-size:12px;">无课</span>';
       return `<tr><td><b>${day}</b></td><td>${html}</td></tr>`;
     }).join('');
+    renderCourseManage();
+  }
+
+  // 删除单门课程
+  function deleteCourse(id) {
+    if (!confirm('确定删除这门课吗？')) return;
+    let courses = JSON.parse(localStorage.getItem('myCourses')) || [];
+    courses = courses.filter(c => String(c.id) !== String(id));
+    localStorage.setItem('myCourses', JSON.stringify(courses));
+    renderClassTable();
+  }
+
+  // 清空全部课表
+  function clearAllCourses() {
+    let courses = JSON.parse(localStorage.getItem('myCourses')) || [];
+    if (!courses.length) { alert('课表本来就是空的'); return; }
+    if (!confirm('确定清空全部 ' + courses.length + ' 门课吗？此操作不能撤销。')) return;
+    localStorage.removeItem('myCourses');
+    renderClassTable();
+  }
+
+  // 课程管理列表：列出全部课程（包括当前周没课的）
+  function renderCourseManage() {
+    const box = document.getElementById('course-manage-list');
+    if (!box) return;
+    const courses = JSON.parse(localStorage.getItem('myCourses')) || [];
+    if (!courses.length) { box.innerHTML = '<span style="color:#aaa; font-size:12px;">暂无课程</span>'; return; }
+    box.innerHTML = courses.map(c => `
+      <div class="life-item" style="margin-bottom:6px; align-items:center;">
+        <span>${c.day} ${c.start}-${c.end} · <b>${c.name}</b>${c.room ? ' @ ' + c.room : ''}
+          <span style="color:#9CA3AF; font-size:12px;">（${c.week || '每周'}）</span></span>
+        <span style="color:#EF4444; cursor:pointer; font-weight:700; margin-left:10px;" onclick="deleteCourse('${c.id}')">删除</span>
+      </div>
+    `).join('');
   }
 
   // ========== 统一调用 AI ==========
@@ -391,12 +438,16 @@
       let content = await callAI(prompt);
       content = content.replace(/```json/g, '').replace(/```/g, '').trim();
       const parsedCourses = JSON.parse(content);
+      if (!Array.isArray(parsedCourses)) throw new Error('AI 返回的不是课程数组');
       let courses = JSON.parse(localStorage.getItem('myCourses')) || [];
+      const replaceBox = document.getElementById('course-replace');
+      const replaced = !!(replaceBox && replaceBox.checked);
+      if (replaced) courses = [];
       parsedCourses.forEach(c => courses.push({ id: Date.now() + Math.random(), day: c.day, week: c.week, name: c.name, room: c.room, start: c.start, end: c.end }));
       localStorage.setItem('myCourses', JSON.stringify(courses));
       document.getElementById('course-input').value = '';
       renderClassTable();
-      alert('课表导入成功！');
+      alert('课表导入成功！共 ' + parsedCourses.length + ' 门' + (replaced ? '（已覆盖原课表）' : '（已追加到原课表）'));
     } catch (error) {
       alert('课表识别失败：' + (error.message || '请检查网络'));
     } finally {
