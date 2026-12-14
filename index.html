@@ -334,6 +334,42 @@
     }).join('');
   }
 
+  // ========== 统一调用 AI ==========
+  // 线上部署：优先走后端 /api/ai（密钥存在服务器环境变量 DEEPSEEK_API_KEY 里，页面和仓库里都看不到）
+  // 本地直接双击打开：后端不可用，退回用本页面里的 API_KEY 直连
+  async function callAI(prompt) {
+    if (location.protocol !== 'file:') {
+      try {
+        const token = localStorage.getItem('socialToken') || '';
+        const res = await fetch('/api/ai', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
+          body: JSON.stringify({ prompt: prompt })
+        });
+        if (res.status === 401) throw new Error('AI 解析需要先登录：请到「社交」页注册/登录后再试');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.ok && data.content) return data.content;
+        }
+      } catch (e) {
+        if (String(e.message).indexOf('先登录') >= 0) throw e;
+        // 网络错误或后端没配密钥：继续尝试下面的直连
+      }
+    }
+    if (!API_KEY || API_KEY.indexOf('sk-') !== 0 || API_KEY.indexOf('填') >= 0) {
+      throw new Error('AI 未配置：请在服务端设置 DEEPSEEK_API_KEY，或在此页面填入你的密钥');
+    }
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + API_KEY },
+      body: JSON.stringify({ model: 'deepseek-chat', messages: [{ role: 'user', content: prompt }], temperature: 0.1 })
+    });
+    if (!response.ok) throw new Error('DeepSeek 请求失败：HTTP ' + response.status);
+    const data = await response.json();
+    if (!data.choices || !data.choices[0]) throw new Error('DeepSeek 返回格式异常');
+    return data.choices[0].message.content;
+  }
+
   async function parseCourse() {
     const text = document.getElementById('course-input').value.trim();
     if (!text) { alert('请先粘贴课表文字'); return; }
@@ -352,13 +388,8 @@
 输出示例：[{"day": "周一","week": "1-8,11-14","name": "大学英语Ⅰ","room": "进贤1-205","start": "08:00","end": "09:40"}]`;
 
     try {
-      const response = await fetch('https://api.deepseek.com/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + API_KEY },
-        body: JSON.stringify({ model: 'deepseek-chat', messages: [{ role: 'user', content: prompt }], temperature: 0.1 })
-      });
-      const data = await response.json();
-      let content = data.choices[0].message.content.replace(/```json/g, '').replace(/```/g, '').trim();
+      let content = await callAI(prompt);
+      content = content.replace(/```json/g, '').replace(/```/g, '').trim();
       const parsedCourses = JSON.parse(content);
       let courses = JSON.parse(localStorage.getItem('myCourses')) || [];
       parsedCourses.forEach(c => courses.push({ id: Date.now() + Math.random(), day: c.day, week: c.week, name: c.name, room: c.room, start: c.start, end: c.end }));
@@ -367,7 +398,7 @@
       renderClassTable();
       alert('课表导入成功！');
     } catch (error) {
-      alert('课表识别失败，请检查API Key或网络。');
+      alert('课表识别失败：' + (error.message || '请检查网络'));
     } finally {
       btn.disabled = false; btn.innerText = "让AI识别并填入";
     }
@@ -527,13 +558,8 @@
 ]`;
 
     try {
-      const response = await fetch('https://api.deepseek.com/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + API_KEY },
-        body: JSON.stringify({ model: 'deepseek-chat', messages: [{ role: 'user', content: prompt }], temperature: 0.1 })
-      });
-      const data = await response.json();
-      let content = data.choices[0].message.content.replace(/```json/g, '').replace(/```/g, '').trim();
+      let content = await callAI(prompt);
+      content = content.replace(/```json/g, '').replace(/```/g, '').trim();
       parsedTasksArray = JSON.parse(content);
       
       if (!Array.isArray(parsedTasksArray)) parsedTasksArray = [parsedTasksArray]; 
@@ -581,7 +607,7 @@
       document.getElementById('notice').value = '';
       resultDiv.innerHTML = cardsHTML;
     } catch (error) {
-      resultDiv.innerHTML = '<div style="color:red; margin-top:10px; font-size:14px;">解析失败，可能是文本中没有识别到有效任务，或者网络/API Key 有误。</div>';
+      resultDiv.innerHTML = '<div style="color:red; margin-top:10px; font-size:14px;">解析失败：' + (error.message || '可能是文本中没有识别到有效任务，或者网络有问题') + '</div>';
     } finally {
       btn.disabled = false; btn.innerText = "让AI拆解解析";
     }

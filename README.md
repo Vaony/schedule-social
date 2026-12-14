@@ -31,6 +31,7 @@
 ## 说明
 
 - `pg` 依赖只在配置了 `DATABASE_URL` 时才会用到，本地无需安装数据库。
-- 本仓库里的 `index.html` 的 DeepSeek API Key 是占位符；想启用 AI 解析课表/通知，
-  需要自己填上密钥（注意公开页面里的密钥谁都能看到）。
+- 线上 AI 解析通过后端 `/api/ai` 代理，需要在 Render 服务里设置环境变量 `DEEPSEEK_API_KEY`
+  （Settings → Environment）；密钥不会出现在页面和仓库里。本地没设这个变量时，
+  页面里的 `API_KEY` 作为兜底（本仓库为占位符，本地请用自己那份带 key 的 `index.html`）。
 - 这是课程作业级实现，不建议存真实隐私数据。

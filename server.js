@@ -27,6 +27,7 @@ const EMPTY = () => ({ users: [], tokens: [], friends: [], requests: [], groups:
 
 let db = loadDb();
 let pool = null;            // 有 DATABASE_URL 时才启用
+const aiHits = new Map();   // AI 代理防刷：uid -> { count, resetAt }
 
 function normalize(d) {
   const out = EMPTY();
@@ -340,6 +341,45 @@ async function route(req, res, method, p, url, body) {
     if (user.pass !== hashPass(pass, user.salt)) return fail(res, 401, '密码不对');
     const token = issueToken(user.id);
     return ok(res, { token, user: pub(user) });
+  }
+
+  /* ---------- AI 代理（密钥只存在服务器环境变量里，不下发给前台） ---------- */
+  if (method === 'POST' && p === '/api/ai') {
+    const key = process.env.DEEPSEEK_API_KEY || '';
+    if (!key) return fail(res, 503, 'AI 未配置：服务器没有设置 DEEPSEEK_API_KEY');
+    const aiAuth = authOf(req);
+    if (!aiAuth) return fail(res, 401, 'AI 解析需要先登录：请到「社交」页注册/登录后再试');
+
+    // 简单的防刷：每个账号 5 分钟内最多 30 次
+    const uid = aiAuth.user.id;
+    const now = Date.now();
+    let hit = aiHits.get(uid);
+    if (!hit || now > hit.resetAt) { hit = { count: 0, resetAt: now + 5 * 60 * 1000 }; aiHits.set(uid, hit); }
+    if (++hit.count > 30) return fail(res, 429, 'AI 调用太频繁了，稍后再试');
+
+    const prompt = String((body && body.prompt) || '').slice(0, 8000);
+    if (!prompt.trim()) return fail(res, 400, '缺少 prompt');
+
+    let r;
+    try {
+      r = await fetch('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+        body: JSON.stringify({
+          model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.1
+        })
+      });
+    } catch (e) {
+      return fail(res, 502, '连不上 DeepSeek：' + e.message);
+    }
+    const data = await r.json().catch(() => null);
+    if (!r.ok || !data || !data.choices || !data.choices[0]) {
+      const msg = (data && data.error && data.error.message) || ('HTTP ' + r.status);
+      return fail(res, 502, 'DeepSeek 调用失败：' + msg);
+    }
+    return ok(res, { content: data.choices[0].message.content });
   }
 
   /* ---------- 以下都需要登录 ---------- */
