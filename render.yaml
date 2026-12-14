@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: schedule-social
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: schedule-db
+          property: connectionString
+
+databases:
+  - name: schedule-db
+    plan: free
+    region: singapore

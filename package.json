@@ -1,0 +1,16 @@
+{
+  "name": "schedule-social",
+  "version": "1.0.0",
+  "private": true,
+  "description": "大学生智能日程助手 - 社交模块（好友 / 群聊 / 互传课表文件）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}
